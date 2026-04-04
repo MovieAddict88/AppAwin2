@@ -1,0 +1,90 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Read-only game content
+    match /game_content/{doc} {
+      allow read: if request.auth != null && resource.data.isActive == true;
+      allow write: if false;
+    }
+
+    // Read-only public stories
+    match /stories/{doc} {
+      allow read: if request.auth != null && (resource.data.isPublic == true || resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if resource.data.userId == request.auth.uid;
+    }
+
+    // Own progress
+    match /progress/{doc} {
+      allow read, write: if request.auth.uid == resource.data.userId;
+      allow create: if request.auth.uid == request.resource.data.userId;
+    }
+
+    // Own analytics (create only from kid app)
+    match /analytics/{doc} {
+      allow create: if request.auth.uid == request.resource.data.userId;
+      allow read: if request.auth.uid == resource.data.userId;
+    }
+
+    // User profile
+    match /users/{userId} {
+      allow read: if request.auth.uid == userId || (request.auth.token.role == 'parent' && resource.data.parentId == request.auth.uid);
+      allow write: if request.auth.uid == userId;
+    }
+
+    // Reports (create only)
+    match /reports/{doc} {
+      allow create: if request.auth != null;
+      allow read: if false;
+    }
+
+    // Admin rules
+    function isAdmin() {
+      return exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function hasRole(requiredRole) {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == requiredRole
+          || get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin';
+    }
+
+    match /game_content/{doc} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin() && (hasRole('super_admin') || hasRole('content_editor'));
+    }
+
+    match /stories/{doc} {
+      allow read, write: if isAdmin() && (hasRole('super_admin') || hasRole('content_editor'));
+    }
+
+    match /users/{userId} {
+      allow read: if isAdmin() && hasRole('super_admin');
+      allow write: if false;
+    }
+
+    match /progress/{doc} {
+      allow read: if isAdmin() && hasRole('super_admin');
+      allow write: if false;
+    }
+
+    match /admins/{doc} {
+      allow read: if isAdmin();
+      allow write: if doc == request.auth.uid || (isAdmin() && hasRole('super_admin'));
+    }
+
+    match /audit_logs/{doc} {
+      allow create: if isAdmin();
+      allow read: if isAdmin() && hasRole('super_admin');
+    }
+
+    match /system_settings/{doc} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin() && hasRole('super_admin');
+    }
+
+    match /reports/{doc} {
+      allow read: if isAdmin() && (hasRole('super_admin') || hasRole('content_editor'));
+      allow update: if isAdmin() && (hasRole('super_admin') || hasRole('content_editor'));
+    }
+  }
+}
